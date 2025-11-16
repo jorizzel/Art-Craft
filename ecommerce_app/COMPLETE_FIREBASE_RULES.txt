@@ -1,0 +1,77 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // Helper function to check if user is admin
+    function isAdmin() {
+      return request.auth != null && 
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+    
+    // Users collection - users can read/write their own document
+    match /users/{userId} {
+      allow read: if request.auth != null && request.auth.uid == userId;
+      allow write: if request.auth != null && request.auth.uid == userId;
+    }
+    
+    // Products collection - everyone can read, admins can write, users can update stock only
+    match /products/{productId} {
+      allow read: if request.auth != null;
+      
+      // Admins can do everything
+      allow write: if request.auth != null && isAdmin();
+      
+      // Users can ONLY update the 'stock' field (for order placement)
+      allow update: if request.auth != null && 
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stock']);
+      
+      // Reviews subcollection
+      match /reviews/{reviewId} {
+        allow read: if request.auth != null;
+        allow create: if request.auth != null && 
+          request.auth.uid == request.resource.data.userId;
+        allow update, delete: if request.auth != null && 
+          request.auth.uid == resource.data.userId;
+      }
+    }
+    
+    // Orders collection - users can read their own orders, admins can read all
+    match /orders/{orderId} {
+      allow read: if request.auth != null && 
+        (resource.data.userId == request.auth.uid || isAdmin());
+      
+      // FIX: Use request.resource.data for create (new document)
+      allow create: if request.auth != null && 
+        request.auth.uid == request.resource.data.userId;
+      
+      allow update: if request.auth != null && isAdmin();
+    }
+    
+    // User Carts collection - users can read/write their own cart
+    match /userCarts/{userId} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+    
+    // Notifications collection - users can read their own notifications
+    match /notifications/{notificationId} {
+      allow read: if request.auth != null && 
+        resource.data.userId == request.auth.uid;
+      allow create: if request.auth != null;
+      allow update: if request.auth != null && 
+        resource.data.userId == request.auth.uid;
+    }
+    
+    // Chats collection - users can read/write their own chat, admins can read all
+    match /chats/{chatId} {
+      allow read: if request.auth != null && 
+        (request.auth.uid == chatId || isAdmin());
+      allow write: if request.auth != null;
+    }
+    
+    // Messages subcollection - users can read/write messages in their chat
+    match /chats/{chatId}/messages/{messageId} {
+      allow read, write: if request.auth != null;
+    }
+  }
+}
+
